@@ -360,8 +360,9 @@ proc flushOutput*(OutputKind: type, outStream: OutputStream) =
         undeliveredMsg("Failed to write to " & outputNickName, output, err)
 
     else:
-      # TODO
-      echo "Flushing"
+      {.error: "chronicles (codetracer fork): the text and json formats " &
+               "write only to stdout or stderr; " & $OutputKind &
+               " is not supported".}
 
 template append*(o: OutputStream, s: string) =
   write(o, s)
