@@ -18,14 +18,15 @@ bad() { echo "  [FAILED] $*"; fail=$((fail + 1)); }
 paths=(--path:"$root" --path:"$deps/nim-stew" --path:"$deps/nim-faststreams"
 	--path:"$deps/nim-serialization" --path:"$deps/nim-json-serialization")
 
-# probe NAME STREAM DEFAULT_SINK -> runs it in an empty directory; sets
-# out/err/files.
+# probe NAME STREAM DEFAULT_SINK [NIM FLAGS...] -> runs it in an empty
+# directory; sets out/err/files.
 probe() {
 	local name=$1 stream=$2 sinks=$3
+	shift 3
 	local bin="$work/$name" dir="$work/run-$name"
 	mkdir -p "$dir"
 	if ! nim c --hints:off --warnings:off "${paths[@]}" --nimcache:"$work/cache-$name" \
-		-d:probeStream="$stream" -d:chronicles_sinks="$sinks" -o:"$bin" "$here/probe.nim" \
+		-d:probeStream="$stream" -d:chronicles_sinks="$sinks" "$@" -o:"$bin" "$here/probe.nim" \
 		>"$work/$name.compile" 2>&1; then
 		bad "$name: does not compile"; tail -5 "$work/$name.compile"; return 1
 	fi
@@ -51,6 +52,12 @@ probe textlines-stderr 'textlines[stderr]' 'textlines[stdout]' && check textline
 probe textlines-stdout 'textlines[stdout]' 'textlines[stderr]' && check textlines-stdout stdout stderr
 probe json-stderr 'json[stderr]' 'json[stdout]' && check json-stderr stderr stdout
 probe textblocks-stderr 'textblocks[stderr]' 'textblocks[stdout]' && check textblocks-stderr stderr stdout
+
+# The same with -d:debug, which turns chronicles_stack_traces on: the text
+# formats' stack-trace path is compiled into every record.
+probe textlines-stderr-debug 'textlines[stderr]' 'textlines[stdout]' -d:debug && check textlines-stderr-debug stderr stdout
+probe json-stderr-debug 'json[stderr]' 'json[stdout]' -d:debug && check json-stderr-debug stderr stdout
+probe textblocks-stderr-debug 'textblocks[stderr]' 'textblocks[stdout]' -d:debug && check textblocks-stderr-debug stderr stdout
 
 echo "destinations: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] && [ "$pass" -gt 0 ]

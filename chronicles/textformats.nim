@@ -54,7 +54,7 @@ template appendText*(r: var auto, value: auto) =
 proc appendStackTrace*(r: var auto) =
   for entry in getStackTraceEntries(r.exception):
     append(r.output, indentStr)
-    appendText(r.output, entry.filename)
+    appendText(r, entry.filename)
     appendChar(r, '(')
     appendText(r, entry.line)
     append(r.output, ") ")
