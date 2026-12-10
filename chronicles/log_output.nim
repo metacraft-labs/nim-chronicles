@@ -14,7 +14,10 @@ else:
 export
   LogLevel
 
-var outPath*: string = ""
+var outPath* {.deprecated: "Has no effect: the formats write to the destinations " &
+                            "of their sink. Name the log file in the sink, e.g. " &
+                            "`codetracer_output[file(ct.log)]`, or call " &
+                            "`<stream>.output.open(path)` at run time.".}: string = ""
 
 type
   FileOutput* = object
@@ -276,23 +279,38 @@ template activateOutput*(o: var PassThroughOutput, level: LogLevel) =
   for f in o.finalOutputs.fields:
     activateOutput(f, level)
 
+proc destinationSlot(OutputKind: type): ptr OutputKind =
+  # The destination of the records that a format buffers in memory (see
+  # `initOutputStream`). Destinations are addressed by their type: a
+  # `StreamOutputRef` resolves to the file or callback output stored in its
+  # stream and stdout/stderr carry no state. A `SysLogOutput` keeps the level
+  # of the record being written, so every thread gets its own value.
+  var destination {.threadvar.}: OutputKind
+  addr destination
+
 template prepareOutput*(r: var auto, level: LogLevel) =
   mixin activateOutput
 
   when r is tuple:
     for f in r.fields:
       activateOutput(f.output, level)
+  elif r.output is OutputStream and compiles(r.OutputKind):
+    # The record is assembled in memory and handed to its destination,
+    # `OutputKind`, by `flushOutput`: open that destination (a file is
+    # opened lazily) and give it the level of the record.
+    activateOutput(destinationSlot(r.OutputKind)[], level)
   else:
     activateOutput(r.output, level)
 
-proc initOutputStream*(LogRecord: type): auto =
-  when true or LogRecord.OutputKind is StdOutOutput:
-    var outStream {.threadvar.}: OutputStreamHandle
-    if outStream.s == nil:
-      outStream = memoryOutput()
-    outStream.s
-  else:
-    default(LogRecord.OutputKind)
+proc initOutputStream*(LogRecord: type): OutputStream =
+  ## Returns the memory stream in which a record of type `LogRecord` is
+  ## assembled. The stream is reused by every record of this type on the
+  ## current thread; `flushOutput` hands its content to the destination
+  ## named by the record's `OutputKind` and leaves it empty.
+  var outStream {.threadvar.}: OutputStreamHandle
+  if outStream.s == nil:
+    outStream = memoryOutput()
+  outStream.s
 
 proc writeOutStr(f: File, s: OutStr) =
   # TODO: error handling
@@ -341,28 +359,6 @@ template flushOutput*(o: var StreamOutputRef)       = flushOutput(deref(o))
 import
   faststreams/buffers
 
-proc flushOutput*(OutputKind: type, outStream: OutputStream) =
-  let outFile = when OutputKind is StdOutOutput:
-    system.stdout
-  else:
-    system.stderr
-
-  const outputNickName = when OutputKind is StdOutOutput:
-    "stdout"
-  else:
-    "stderr"
-
-  outStream.consumeOutputs output:
-    when OutputKind is StdOutOutput|StdErrOutput:
-      try:
-        discard writeBuffer(outFile, unsafeAddr output[0], len output)
-      except IOError as err:
-        undeliveredMsg("Failed to write to " & outputNickName, output, err)
-
-    else:
-      # TODO
-      echo "Flushing"
-
 template append*(o: OutputStream, s: string) =
   write(o, s)
 
@@ -395,6 +391,55 @@ template append*(o: var CallbackOutput, s: OutStr) =
     (o.writer)(o.currentRecordLevel, s)
 
 template flushOutput*(o: var (SysLogOutput|CallbackOutput)) = discard
+
+# The built-in formats assemble each record in a memory stream (see
+# `initOutputStream`). The `append` overloads below move such a record to
+# its destination and leave the stream empty for the next record.
+
+proc writeRecord(f: File, outStream: OutputStream, outputName: static string) =
+  outStream.consumeOutputs output:
+    if output.len > 0:
+      try:
+        discard writeBuffer(f, unsafeAddr output[0], len output)
+      except IOError as err:
+        undeliveredMsg("Failed to write to " & outputName, output, err)
+
+template append*(o: var StdOutOutput, outStream: OutputStream) =
+  writeRecord(system.stdout, outStream, "stdout")
+
+template append*(o: var StdErrOutput, outStream: OutputStream) =
+  writeRecord(system.stderr, outStream, "stderr")
+
+template append*(o: var FileOutput, outStream: OutputStream) =
+  writeRecord(o.outFile, outStream, "the log file")
+
+proc takeRecord(outStream: OutputStream): string =
+  # Not `getOutput`: in faststreams 0.3.0 and earlier it leaves a reused
+  # stream writing into the page it has just returned.
+  var record = ""
+  outStream.consumeOutputs output:
+    if output.len > 0:
+      let start = record.len
+      record.setLen(start + output.len)
+      copyMem(addr record[start], unsafeAddr output[0], output.len)
+  record
+
+template append*(o: var (CallbackOutput|SysLogOutput), outStream: OutputStream) =
+  # These destinations take the whole record in one call.
+  let record = takeRecord(outStream)
+  append(o, record)
+
+template append*(o: var StreamOutputRef, outStream: OutputStream) =
+  append(deref(o), outStream)
+
+proc flushOutput*(OutputKind: type, outStream: OutputStream) =
+  ## Hands the record assembled in `outStream` to its destination,
+  ## `OutputKind` (stdout, stderr, a file, a callback or syslog), and
+  ## flushes the destination. `prepareOutput` has already opened it.
+  mixin append, flushOutput
+  let destination = destinationSlot(OutputKind)
+  append(destination[], outStream)
+  flushOutput(destination[])
 
 # The pass-through output just acts as a proxy, redirecting a single `append`
 # call to multiple destinations:

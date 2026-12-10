@@ -1,0 +1,12 @@
+program="../textlines_callback"
+chronicles_sinks="textlines[stdout]"
+chronicles_colors=None
+chronicles_timestamps=None
+
+[Output]
+stdout="""INF default stream                             tid=0
+callback records: 2
+INFO: INF hello                                      n=1 tid=0
+WARN: WRN careful                                    n=2 tid=0
+stray log file: false
+"""

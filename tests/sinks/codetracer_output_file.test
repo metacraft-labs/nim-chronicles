@@ -1,0 +1,9 @@
+program="../codetracer_output_file"
+chronicles_sinks="codetracer_output[file(codetracer_output_file.txt)]"
+chronicles_timestamps=None
+
+[Output]
+stdout="""stray log file: false
+"""
+codetracer_output_file.txt="""-1.0               | INFO  |                   |                              | hello                            n=1 
+"""

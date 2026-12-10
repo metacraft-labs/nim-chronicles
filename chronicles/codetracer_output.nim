@@ -1,9 +1,7 @@
 import
-  times, strutils, typetraits, terminal, os,
+  times, strutils, typetraits, terminal,
   serialization/object_serialization, faststreams/[outputs, textio],
   chronicles/[options, log_output, textformats]
-
-var outFile: File
 
 type
   LogRecord*[OutputKind;
@@ -124,26 +122,20 @@ const
 proc initLogRecord*(r: var LogRecord,
                     level: LogLevel,
                     topics, msg: string) {.gcsafe.} =
-  {.gcsafe.}:
-    if outFile.isNil:
-        let logOutPath = if outPath == "": getAppFilename().extractFilename & ".log" else: outPath
-        writeFile(logOutPath, "")
-        outFile = open(logOutPath, fmAppend)
+  r.level = level
 
-    r.level = level
+  r.output = initOutputStream type(r)
 
-    r.output = fileOutput(outFile)
+  r.thread = "_".alignLeft(threadColumnWidth)
+  r.levelText = ($level).capitalizeAscii
 
-    r.thread = "_".alignLeft(threadColumnWidth)
-    r.levelText = ($level).capitalizeAscii
-
-    let msgLen = msg.len
-    if msgLen < msgWidth:
-        r.content.add(msg)
-        r.content.add(spaces[0 .. msgWidth - msgLen])
-    else:
-        r.content.add(msg[0 .. msgWidth - 3]) # .toOpenArray(0, msgWidth - 3))
-        r.content.add(".. ")
+  let msgLen = msg.len
+  if msgLen < msgWidth:
+      r.content.add(msg)
+      r.content.add(spaces[0 .. msgWidth - msgLen])
+  else:
+      r.content.add(msg[0 .. msgWidth - 3]) # .toOpenArray(0, msgWidth - 3))
+      r.content.add(".. ")
 
     #   if topics.len > 0:
     #     r.output.append " topics=\""
@@ -236,7 +228,6 @@ proc flushRecord*(r: var LogRecord) =
     if r.exception != nil:
       appendStackTrace(r)
 
-  r.output.flush()
-  # flushOutput r.OutputKind, r.output
+  flushOutput r.OutputKind, r.output
 
 
