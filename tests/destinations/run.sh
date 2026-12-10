@@ -59,5 +59,22 @@ probe textlines-stderr-debug 'textlines[stderr]' 'textlines[stdout]' -d:debug &&
 probe json-stderr-debug 'json[stderr]' 'json[stdout]' -d:debug && check json-stderr-debug stderr stdout
 probe textblocks-stderr-debug 'textblocks[stderr]' 'textblocks[stdout]' -d:debug && check textblocks-stderr-debug stderr stdout
 
+# A stream whose format is not among `chronicles_sinks`, declared in one module
+# and used from another: the record procs must be found where the log
+# statement is.
+cross() {
+	local name=cross-module bin="$work/cross" dir="$work/run-cross"
+	mkdir -p "$dir"
+	if ! nim c --hints:off --warnings:off "${paths[@]}" --path:"$here" --nimcache:"$work/cache-cross" \
+		-d:chronicles_sinks='json[stdout]' -o:"$bin" "$here/probe_user.nim" >"$work/cross.compile" 2>&1; then
+		bad "$name: does not compile"; tail -5 "$work/cross.compile"; return 1
+	fi
+	(cd "$dir" && "$bin" >"$work/cross.out" 2>"$work/cross.err")
+	grep -q 'cross-module-record' "$work/cross.err" && ok "$name: the record is on stderr" || bad "$name: the record is not on stderr"
+	grep -qx 'program-output' "$work/cross.out" && ok "$name: the program's own output is intact" || bad "$name: the program's own output is missing"
+	[ -z "$(ls -A "$dir")" ] && ok "$name: nothing written to the current directory" || bad "$name: wrote to the current directory"
+}
+cross
+
 echo "destinations: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] && [ "$pass" -gt 0 ]

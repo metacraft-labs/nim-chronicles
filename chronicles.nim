@@ -344,9 +344,15 @@ macro logIMPL(lineInfo: static InstInfo,
       sinkFilterCondition[0][1] = perSinkStmtList
       code.add sinkFilterCondition
 
+    # Open symbols, resolved where the log statement is (as upstream does):
+    # a record type whose format module the caller imported, but that is not
+    # among this build's `chronicles_sinks`, has its procs there and not here.
+    let
+      prepareOutputSym = bindSym("prepareOutput", brForceOpen)
+      initLogRecordSym = bindSym("initLogRecord", brForceOpen)
     perSinkStmtList.add quote do:
-      prepareOutput(`recordRef`, LogLevel(`severity`))
-      initLogRecord(`recordRef`, LogLevel(`severity`), `topicsNode`, `eventName`)
+      `prepareOutputSym`(`recordRef`, LogLevel(`severity`))
+      `initLogRecordSym`(`recordRef`, LogLevel(`severity`), `topicsNode`, `eventName`)
 
     for i in 0 ..< bindingLets.len:
       let letVar = bindingLets[i][0]
