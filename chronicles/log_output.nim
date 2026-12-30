@@ -1,6 +1,6 @@
 import
   strutils, times, macros, options, os, terminal,
-  stew/objects, stew/shims/strings,
+  stew/objects, stew/strings,
   faststreams/[textio, stdout], serialization,
   dynamic_scope_types
 
